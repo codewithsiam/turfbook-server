@@ -85,23 +85,23 @@ test('wrong amount, currency or transaction id is not accepted', async () => {
     const res = await callback('success', p.tranId);
     assert.match(res.headers.location, /\/payment\/fail/);
   }
-  assert.deepEqual(await state(p), ['pending', 'initiated']);
+  assert.deepEqual(await state(p), ['held', 'initiated']);
 });
 
-test('fail and cancel keep the booking pending so the player can retry', async () => {
+test('fail and cancel keep the hold so the player can retry', async () => {
   const p = await startPayment();
   const res = await callback('cancel', p.tranId);
   assert.match(res.headers.location, /\/payment\/cancel\?booking=/);
-  assert.deepEqual(await state(p), ['pending', 'cancelled']);
+  assert.deepEqual(await state(p), ['held', 'cancelled']);
   await callback('fail', p.tranId);
-  assert.deepEqual(await state(p), ['pending', 'failed']);
+  assert.deepEqual(await state(p), ['held', 'failed']);
 });
 
 test('money arriving for a cancelled booking becomes refund_due', async () => {
   const p = await startPayment();
-  await player.agent.patch(`/api/bookings/${p.bookingId}/cancel`);
+  await player.agent.delete(`/api/bookings/${p.bookingId}/hold`);
   const res = await callback('success', p.tranId);
-  assert.match(res.headers.location, /\/payment\/fail/);
+  assert.match(res.headers.location, /\/payment\/refund\?booking=/);
   assert.deepEqual(await state(p), ['cancelled', 'refund_due']);
 });
 

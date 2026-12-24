@@ -52,23 +52,24 @@ test('price comes from the database; past, closed and far-future slots are rejec
 test('cancelled and expired holds free the slot', async () => {
   const first = await book(player, 12);
   const id = first.body.booking._id;
-  assert.equal((await player.agent.patch(`/api/bookings/${id}/cancel`)).status, 200);
+  assert.equal((await player.agent.delete(`/api/bookings/${id}/hold`)).status, 200);
   const second = await book(player, 12);
   assert.equal(second.status, 201);
 
-  await Booking.updateOne({ _id: second.body.booking._id }, { expiresAt: new Date(Date.now() - 1) });
+  await Booking.updateOne({ _id: second.body.booking._id }, { holdExpiresAt: new Date(Date.now() - 1) });
   const slots = await player.agent.get(`/api/turfs/${turfId}/slots?date=${tomorrow}`);
   assert.equal(slots.body.slots.find((s) => s.slot === 12).status, 'available');
 });
 
-test('a player cannot cancel someone else\'s booking or a paid one', async () => {
+test('a player cannot release someone else\'s hold or a paid booking', async () => {
   const { body } = await book(player, 13);
   const url = `/api/bookings/${body.booking._id}`;
   const stranger = await signUp('player');
-  assert.equal((await stranger.agent.patch(`${url}/cancel`)).status, 403);
+  assert.equal((await stranger.agent.delete(`${url}/hold`)).status, 403);
   assert.equal((await stranger.agent.get(url)).status, 403);
   await Booking.updateOne({ _id: body.booking._id }, { status: 'paid' });
-  assert.equal((await player.agent.patch(`${url}/cancel`)).status, 409);
+  assert.equal((await player.agent.delete(`${url}/hold`)).body.released, false);
+  assert.equal((await Booking.findById(body.booking._id)).status, 'paid');
 });
 
 test('status transitions follow the rules and only the turf owner can do them', async () => {
