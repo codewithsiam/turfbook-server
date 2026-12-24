@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import { adminRoutes } from './admin.js';
 import { statsRoutes } from './stats.js';
 import { paymentRoutes } from './payments.js';
 import { bookingRoutes } from './bookings.js';
@@ -13,3 +14,4 @@ api.use('/turfs', turfRoutes);
 api.use('/bookings', bookingRoutes);
 api.use('/payments', paymentRoutes);
 api.use('/stats', statsRoutes);
+api.use('/admin', adminRoutes);
