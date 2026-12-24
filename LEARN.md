@@ -78,6 +78,10 @@ URL → কোন middleware → কোন controller। `index.js` সব route
 `ApiError.js` (status সহ error), `token.js` (JWT আর cookie), `time.js` (Dhaka সময়),
 `paginate.js` (`{items,total,page,pages}`), `regex.js` (search text নিরাপদ করা)।
 
+### `api/index.js`, `vercel.json`
+Server Vercel-এ চললে শুরু এখান থেকে। Vercel-এ সবসময় চালু server থাকে না, প্রতিটা request-এ function চলে।
+তাই database connection একবার করে রেখে দেয়। cron এখানে চলে না, তবু নিরাপদ, কারণ route নিজেই hold-এর সময় দেখে।
+
 ### `scripts/seed.js`
 সব data মুছে demo data বসায়। তারিখগুলো আজকের সাপেক্ষে, তাই যেদিনই চালাও chart আর upcoming booking থাকবে।
 production-এ `--force` ছাড়া চলে না।

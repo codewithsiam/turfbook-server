@@ -12,7 +12,12 @@ export const config = {
   mongoUri: env.MONGODB_URI || 'mongodb://127.0.0.1:27017/turfbook',
   jwtSecret: env.JWT_SECRET,
   clientUrl: (env.CLIENT_URL || 'http://localhost:3000').replace(/\/$/, ''),
-  serverUrl: (env.SERVER_URL || 'http://localhost:5000').replace(/\/$/, ''),
+  // On Vercel the public address is known, so SERVER_URL may be left out there.
+  serverUrl: (
+    env.SERVER_URL ||
+    (env.VERCEL_PROJECT_PRODUCTION_URL && `https://${env.VERCEL_PROJECT_PRODUCTION_URL}`) ||
+    'http://localhost:5000'
+  ).replace(/\/$/, ''),
   // How long a player keeps a slot while paying.
   holdMinutes: Number(env.HOLD_MINUTES) || 10,
   googleClientId: env.GOOGLE_CLIENT_ID || '',

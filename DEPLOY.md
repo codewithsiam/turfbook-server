@@ -84,6 +84,11 @@ MONGODB_URI="mongodb+srv://...../turfbook?retryWrites=true&w=majority" npm run s
 Do not set `PORT`; Render does. Deploy, then open `API/api/health`. You should see `{"status":"ok"}`.
 If Render gave a different URL than you typed in `SERVER_URL`, correct it.
 
+### Alternative to Render: Vercel
+Import `turfbook-server` on Vercel (framework preset: **Other**). `vercel.json` and `api/index.js` are
+ready. Set `MONGODB_URI`, `JWT_SECRET`, `CLIENT_URL`, `HOLD_MINUTES`, `GOOGLE_CLIENT_ID` and the three
+`SSLCZ_*` variables from the table above. `NODE_ENV` and `SERVER_URL` are not needed there.
+
 ## 5. Vercel (client)
 1. vercel.com > **Add New** > **Project** > import `turfbook-client` (framework: Next.js).
 2. Environment variables:
