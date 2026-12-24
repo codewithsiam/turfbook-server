@@ -27,7 +27,7 @@ app.js (helmet, cors, json, cookie)
 | `README.md`, `DEPLOY.md` | পরিচিতি আর deploy-এর ধাপ |
 
 ### `src/`
-- `index.js`: আগে database connect, তারপর `listen`। connect না হলে server চালুই হয় না।
+- `index.js`: আগে database connect, cron চালু, তারপর `listen`। connect না হলে server চালুই হয় না।
 - `app.js`: Express app বানায়। আলাদা রাখা হয়েছে যাতে test port না খুলেই app চালাতে পারে।
   `trust proxy` (Render-এর proxy-র পিছনে), `helmet` (security header), `cors` (শুধু `CLIENT_URL`)।
 
@@ -39,7 +39,7 @@ app.js (helmet, cors, json, cookie)
 ### `src/models/` (database-এর আকার)
 - `User.js`: name, email (unique), `passwordHash` (`select: false`, তাই ভুলেও response-এ যায় না), `googleId`, role, `isBlocked`।
 - `Turf.js`: owner, sport, area, price, `openHour`/`closeHour`, rating, `isActive` (লুকানো/দেখানো)।
-- `Booking.js`: player, owner, turf, `date`, `slot`, `price` (booking-এর সময়ের দাম), `status`, `expiresAt`। **সবচেয়ে গুরুত্বপূর্ণ unique partial index এখানে।**
+- `Booking.js`: player, owner, turf, `date`, `slot`, `price` (booking-এর সময়ের দাম), `status`, `holdExpiresAt`। **সবচেয়ে গুরুত্বপূর্ণ দুটা unique partial index এখানে।**
 - `Payment.js`: amount, `tranId` (unique), `valId`, `status` (`initiated, paid, failed, cancelled, refund_due`)।
 
 ### `src/middleware/`
@@ -61,14 +61,14 @@ URL → কোন middleware → কোন controller। `index.js` সব route
 ### `src/controllers/` (request-এর আসল কাজ)
 - `authController.js`: register, login, Google login, logout, me।
 - `turfController.js`: public list (search/filter/sort/pagination), details, slots, owner CRUD।
-- `bookingController.js`: create, list, cancel, approve/decline/complete, rate।
+- `bookingController.js`: hold, list, release, approve/decline/complete, rate।
 - `paymentController.js`: payment শুরু, SSLCommerz-এর চারটা callback, history।
 - `statsController.js`: dashboard-এর সংখ্যা আর chart।
 - `adminController.js`: user role/block, turf hide, সব booking আর payment।
 
 ### `src/services/` (একাধিক জায়গায় লাগে এমন logic)
 - `google.js`: Google ID token verify।
-- `holds.js`: ১৫ মিনিট পেরোনো unpaid booking cancel করে।
+- `holds.js`: মেয়াদ শেষ hold-কে `expired` করে, আর প্রতি মিনিটের cron চালায়।
 - `rating.js`: booking থেকে turf-এর average rating হিসাব।
 - `sslcommerz.js`: gateway-র দুটা API call (session তৈরি, validation)।
 - `confirmPayment.js`: payment সত্যি কিনা যাচাই করে booking `paid` করে।
@@ -83,7 +83,7 @@ URL → কোন middleware → কোন controller। `index.js` সব route
 production-এ `--force` ছাড়া চলে না।
 
 ### `tests/`
-`helpers.js` (memory-তে MongoDB), `auth`, `turfs`, `bookings`, `payments`, `admin` test। `npm test`।
+`helpers.js` (memory-তে MongoDB), `auth`, `turfs`, `bookings`, `holds`, `payments`, `admin` test। `npm test`।
 SSLCommerz-কে `fetch` mock করে নকল করা হয়।
 
 ## ২. client folder
@@ -100,6 +100,8 @@ SSLCommerz-কে `fetch` mock করে নকল করা হয়।
 | `error.js`, `not-found.js`, `icon.svg` | error page, 404, tab-এর icon |
 | `(auth)/login`, `(auth)/register` | login আর register। `(auth)` bracket মানে URL-এ আসে না |
 | `turfs/page.js`, `turfs/[id]/page.js` | turf list আর details (slot বাছাই, booking) |
+| `checkout/[id]/page.js` | hold-এর countdown, Pay আর Cancel |
+| `payment/refund/page.js` | টাকা এসেছে কিন্তু slot হারিয়েছে |
 | `payment/success`, `fail`, `cancel` | gateway থেকে ফিরে আসার page |
 | `dashboard/page.js` | role দেখে নিজের dashboard-এ পাঠায় |
 | `dashboard/player/*` | overview, bookings, history, payments |
@@ -117,7 +119,8 @@ SSLCommerz-কে `fetch` mock করে নকল করা হয়।
 | `DashboardShell`, `StatsOverview`, `BarChartCard` | dashboard menu, stat card, recharts chart |
 | `ListSection`, `DataTable`, `Pagination` | server list-এর table, filter, page বদল |
 | `TurfCard`, `TurfImage`, `CourtArt`, `TopRated`, `TurfFilters`, `TurfForm` | turf দেখানো, ছবি না থাকলে আঁকা court, filter, তৈরি/edit form |
-| `BookingPanel`, `SlotPicker`, `HoldTimer` | তারিখ+slot বাছা, ১৫ মিনিটের countdown |
+| `BookingPanel`, `SlotPicker` | তারিখ+slot বাছা, Next |
+| `Checkout`, `HoldTimer`, `BookingSummary` | checkout page, mm:ss countdown, booking-এর সারাংশ |
 | `PaymentResult` | booking-এর আসল status server থেকে পড়ে দেখায় |
 | `Field`, `ConfirmDialog`, `StatusBadge`, `States` | input, নিশ্চিতকরণ, status-এর রং, loading/empty/error |
 
@@ -126,6 +129,7 @@ SSLCommerz-কে `fetch` mock করে নকল করা হয়।
 - `lib/schemas.js`: client-এর zod schema (দ্রুত feedback-এর জন্য, আসল নিরাপত্তা server-এ)।
 - `lib/format.js`: টাকা, সময়, তারিখ দেখানো। `lib/columns.js`: table-এর column।
 - `lib/forms.js`: server-এর field error form-এ দেখায়। `lib/redirect.js`: বাইরের site-এ redirect আটকায়।
+- `hooks/useHold.js`: server-time countdown আর page ছাড়লে hold release।
 - `hooks/useAuth.js`: বর্তমান user (`/auth/me`), login-এর পরের কাজ, logout।
 - `hooks/useAction.js`: যেকোনো পরিবর্তনের button, শেষে data refresh। `hooks/usePay.js`: payment page-এ নেয়।
 - `providers/QueryProvider.js`: TanStack Query setup।
@@ -163,17 +167,42 @@ Safari block করে না। production-এ `secure` + `sameSite: 'none'` �
 login-এ ছিটকে যায় না)। user না থাকলে `/login?redirect=...`, login শেষে সেই page-এ ফেরে।
 এটা শুধু UX; আসল পাহারা server-এ।
 
-## ৪. Double booking: ধাপে ধাপে
-`POST /api/bookings` `{turf, date, slot}`:
-1. `verifyToken` + `verifyPlayer`।
-2. turf আছে ও active কিনা; slot খোলা সময়ের ভিতরে কিনা।
-3. সময় পেরিয়ে গেছে কিনা (`isPastSlot`, Dhaka = UTC+6); ৩০ দিনের বেশি দূরে কিনা।
-4. `releaseExpiredHolds`: মেয়াদ শেষ pending booking → `cancelled`।
-5. **স্তর ১:** ওই turf+date+slot-এ active booking থাকলে 409।
-6. **স্তর ২:** `Booking.create` → `pending`, `expiresAt = এখন + ১৫ মিনিট`।
-   unique index-এ আটকালে error `11000` → `errorHandler` → 409।
+## ৪. মূল design: slot hold + unique index
+বাসের ticket-এর seat hold-এর মতো: slot বেছে **Next** চাপলে ১০ মিনিট (`HOLD_MINUTES`) slot-টা শুধু তোমার।
+এর মধ্যে টাকা দিতে হবে।
 
-### দুটা request একই millisecond-এ এলে?
+```mermaid
+stateDiagram-v2
+    [*] --> held: Next (10 min)
+    held --> paid: valid payment
+    held --> expired: time is over
+    held --> cancelled: released / new hold
+    expired --> paid: late payment, slot still free
+    paid --> approved: owner approves
+    approved --> completed: owner completes
+    paid --> cancelled: owner declines (refund_due)
+    approved --> cancelled: owner declines (refund_due)
+```
+
+`held`, `paid`, `approved`, `completed` slot আটকে রাখে। `cancelled` আর `expired` রাখে না।
+
+### Hold ধাপে ধাপে (`POST /api/bookings` `{turf, date, slot}`)
+1. `verifyToken` + `verifyPlayer`।
+2. turf active কিনা, slot খোলা সময়ে কিনা, সময় পেরিয়ে গেছে কিনা (Dhaka = UTC+6), ৩০ দিনের বেশি দূরে কিনা।
+3. `expireHolds`: এই slot-এর আর এই player-এর মেয়াদ শেষ hold → `expired`।
+4. slot `paid/approved/completed` হলে, বা **অন্য কেউ** hold করে রাখলে → 409।
+5. এবার player-এর আগের hold `cancelled` (একজন player-এর একটাই hold)। check-এর পরে করা হয়, যাতে
+   ব্যর্থ চেষ্টায় আগের hold হারিয়ে না যায়।
+6. `Booking.create` → `held`, `holdExpiresAt = এখন + ১০ মিনিট`। response-এ `serverTime`-ও যায়।
+
+### তিন স্তরের পাহারা
+| স্তর | কী করে | কেন লাগে |
+|---|---|---|
+| route check | পরিষ্কার error message দেয় | সাধারণ অবস্থার জন্য |
+| unique index | একই সাথে আসা request-এর মধ্যে একজনকে জেতায় | check আর insert-এর মাঝের ফাঁক বন্ধ করে |
+| expiry | `holdExpiresAt` পেরোলে slot খালি ধরা হয় | কেউ browser বন্ধ করে চলে গেলেও slot আটকে থাকে না |
+
+দুটা request একই millisecond-এ এলে:
 | সময় | Request A | Request B |
 |---|---|---|
 | t1 | check: খালি | |
@@ -181,39 +210,66 @@ login-এ ছিটকে যায় না)। user না থাকলে `/
 | t3 | insert → সফল (201) | |
 | t4 | | insert → **E11000 duplicate key** → 409 |
 
-শুধু `if` check থাকলে দুজনই booking পেত (race condition)। MongoDB unique index-এ একই key-র write
-একটা একটা করে হয়, তাই server যতটাই থাকুক, জিতবে একজনই। test-এ ১০টা একসাথে পাঠিয়ে ১টা 201, ৯টা 409।
-
-### Partial index কেন?
 ```js
 { turf: 1, date: 1, slot: 1 },
-{ unique: true, partialFilterExpression: { status: { $in: ['pending','paid','approved','completed'] } } }
+{ unique: true, partialFilterExpression: { status: { $in: ['held','paid','approved','completed'] } } }
 ```
-সাধারণ unique index হলে cancel হওয়া slot আর কখনো book করা যেত না। partial মানে `cancelled` document
-index-এর বাইরে; history থাকে, slot-ও খালি হয়।
+`partial` মানে `cancelled`/`expired` document index-এর বাইরে, তাই history থাকে আবার slot-ও খালি হয়।
+আরেকটা partial unique index আছে `{ player: 1 }` (শুধু `held`): একজন player parallel request পাঠালেও একটাই hold থাকে।
+test-এ ১০ জন একসাথে পাঠালে ১টা 201, ৯টা 409।
 
-### ১৫ মিনিটের hold
-pending booking slot ধরে রাখে যাতে তুমি টাকা দেওয়ার সময় অন্য কেউ নিয়ে না যায়। টাকা না দিলে ১৫ মিনিট পরে
-ছেড়ে দেওয়া হয়। cron job নেই: slot দেখা, booking করা, list বা stats পড়ার ঠিক আগে
-`releaseExpiredHolds` চলে (lazy expiry)। free hosting ঘুমালেও কোনো সমস্যা হয় না।
+### filter-এ current time লেখা যায় না কেন?
+partial index-এর filter index বানানোর সময়ই ঠিক হয়ে যায়; "`holdExpiresAt` এখনকার চেয়ে বড়" বলা যায় না,
+কারণ "এখন" প্রতি মুহূর্তে বদলায়। তাই মেয়াদ শেষ hold-ও index-এ থেকে যায়, যতক্ষণ না status বদলাই।
+এজন্য নতুন hold বানানোর ঠিক আগে একই route-এ সেগুলো `expired` করি।
+
+### cron কেন, শুধু TTL index নয় কেন?
+`node-cron` প্রতি মিনিটে মেয়াদ শেষ hold-কে `expired` বানায় (`services/holds.js`)। এটা শুধু গোছানোর কাজ;
+নিরাপত্তা route-এর check-এ। তাই Render free ঘুমিয়ে পড়লে cron থেমে গেলেও সমস্যা নেই।
+TTL index ৬০ সেকেন্ড পর্যন্ত দেরি করতে পারে, আর document **মুছে** ফেলে, status বদলায় না।
+
+### আগেভাগে ছেড়ে দেওয়া
+Cancel button বা checkout page ছাড়লে `DELETE /api/bookings/:id/hold`। শুধু নিজের `held` booking;
+`paid` booking কখনো ছোঁয়া হয় না। এটা ভদ্রতা মাত্র, আসল safety net হলো expiry।
+
+- `beforeunload`-এর বদলে `pagehide`: mobile-এ `beforeunload` প্রায়ই চলে না, আর `pagehide` back/forward cache নষ্ট করে না।
+- **gateway-তে যাওয়ার সময় release করা হয় না** (`keep` ref), না হলে টাকা দেওয়ার আগেই slot চলে যেত।
+- React StrictMode development-এ দুবার mount করে, তাই release একটু পরে (`setTimeout`) চালানো হয়, আবার mount হলে বাতিল।
+- reload করলেও hold ছেড়ে যায়; page সেটা বলে দেয়।
+
+### server-time দিয়ে countdown
+user-এর ঘড়ি ভুল হতে পারে। server `serverTime` পাঠায়, client `offset = serverTime - Date.now()` রাখে,
+আর `holdExpiresAt - (Date.now() + offset)` দেখায়। ০ হলে "Time expired, slot released", তারপর slot picker-এ ফেরে।
+slot picker-এ অন্যের hold হলুদ "On hold"; TanStack Query প্রতি ১৫ সেকেন্ডে refetch করে।
 
 ### Status বদল
-`pending → paid → approved → completed`; পাশে `cancelled`।
-`findOneAndUpdate({ _id, owner, status: 'paid' }, ...)` — check আর update **একটাই atomic কাজ**,
-তাই দুবার click করলেও একবারই হয়।
+owner-এর approve/decline/complete `findOneAndUpdate({ _id, owner, status: ... })` দিয়ে: check আর update
+**একটাই atomic কাজ**, তাই দুবার click করলেও একবারই হয়। owner শুধু payment হওয়া booking দেখে।
 
 ## ৫. Payment flow
-1. "Pay" → `POST /payments/init`। server booking যাচাই করে, `tranId` বানায়, দাম **database থেকে** নেয়।
+1. "Pay" → `POST /payments/init`। hold এখনো live না হলে 409। server `tranId` বানায়, দাম **database থেকে** নেয়।
 2. SSLCommerz-এ session চায় → `GatewayPageURL` পায় → browser সেখানে যায়।
 3. টাকা দিলে SSLCommerz browser দিয়ে `/payments/success`-এ POST করে, আর আলাদাভাবে server-কে `/ipn` পাঠায়।
 4. callback-কে **বিশ্বাস করি না** (যে কেউ POST করতে পারে)। `val_id` দিয়ে SSLCommerz-এর validation API-কে জিজ্ঞেস করি।
 5. মেলাই: status `VALID/VALIDATED`, আমাদের `tran_id`, একই amount, `BDT`।
-6. booking `pending → paid` (atomic)। এর মধ্যে booking cancel/expire হয়ে গেলে payment `refund_due`।
+6. booking `held` বা `expired` → `paid` (atomic)।
 7. success আর IPN একসাথে এলেও একবারই কাজ হয় (idempotent)।
-8. server 303 redirect করে client-এর `/payment/success|fail|cancel?booking=ID`-তে।
+8. server 303 redirect করে `/payment/success|fail|cancel|refund?booking=ID`-তে।
 
-`fail`/`cancel` হলে booking pending থাকে, hold শেষ হওয়া পর্যন্ত আবার চেষ্টা করা যায়।
-owner paid booking decline করলে payment `refund_due`। আয় হিসাবে শুধু `paid` ধরা হয়।
+### দেরিতে payment এলে (late payment)
+| অবস্থা | ফল |
+|---|---|
+| hold শেষ, slot এখনো খালি, খেলার সময় শুরু হয়নি | `paid` (টাকা নিয়েছি, slot দেওয়াই ভালো) |
+| এর মধ্যে অন্য কেউ slot নিয়েছে (unique index `11000`) | `refund_due` |
+| slot-এর সময় শুরু হয়ে গেছে | `refund_due` |
+| hold release/cancel করা হয়েছিল | `refund_due` |
+| একই booking-এ দ্বিতীয়বার টাকা | `refund_due` |
+
+`refund_due` হলে player দেখে "Payment received but slot was lost, refund pending", admin payments list-এ দেখে,
+আর refund হাতে করতে হয়।
+
+`fail`/`cancel` হলে booking `held`-ই থাকে, সময় বাকি থাকলে আবার চেষ্টা করা যায়।
+owner paid booking decline করলেও payment `refund_due`। আয় হিসাবে শুধু `paid` ধরা হয়।
 
 ## ৬. সম্ভাব্য interview প্রশ্ন
 **Q: Authentication আর authorization-এর পার্থক্য?**
@@ -233,6 +289,14 @@ API শুধু JSON নেয়; অন্য site থেকে JSON পা�
 
 **Q: index ছাড়া অন্য উপায়?** transaction বা distributed lock (Redis)। এই ক্ষেত্রে unique index সবচেয়ে সহজ আর নির্ভরযোগ্য।
 
+**Q: Hold কেন? সরাসরি payment নয় কেন?** না হলে দুজন একই সাথে টাকা দিত, একজনকে refund করতে হতো।
+
+**Q: browser বন্ধ করে দিলে?** release request না-ও যেতে পারে; ১০ মিনিট পরে expiry নিজেই slot খালি করে।
+
+**Q: cron বন্ধ থাকলে?** কিছু ভাঙে না। query আর create route নিজেরাই `holdExpiresAt` দেখে।
+
+**Q: cancel করা আর expired-এর পার্থক্য?** `cancelled` মানে ছেড়ে দেওয়া হয়েছে, `expired` মানে সময় শেষ। expired-এ দেরিতে টাকা এলে slot খালি থাকলে মানা হয়।
+
 **Q: booking থাকা turf delete করা যায় না কেন?** history আর payment record অনাথ হয়ে যাবে; তাই hide।
 
 **Q: আরও সময় পেলে কী করতে?** auto refund, login rate limit, email notification, client-side test।
@@ -240,4 +304,4 @@ API শুধু JSON নেয়; অন্য site থেকে JSON পা�
 **Q: AI ব্যবহার করেছ?** সত্যি বলো, তারপর দেখাও তুমি code বোঝো: এই গাইডের ৩ আর ৪ নম্বর অংশ নিজের ভাষায় বলতে পারা চাই।
 
 ## ৭. video-র জন্য ক্রম
-1. demo (তিন role) → 2. architecture ছবি → 3. JWT middleware → 4. double booking (`npm test` দেখাও) → 5. payment → 6. deploy।
+1. demo (তিন role) → 2. architecture ছবি → 3. JWT middleware → 4. slot hold আর double booking (`npm test` দেখাও) → 5. payment → 6. deploy।

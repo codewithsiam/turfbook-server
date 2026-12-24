@@ -39,6 +39,9 @@ Check on GitHub that no `.env` file was uploaded.
 ## 3. Seed Atlas from your computer
 This **deletes** everything in that database first.
 
+Updating from a version without slot holds? The booking indexes changed, so run this step again.
+The server stops with "Could not build database indexes" until you do.
+
 PowerShell:
 ```powershell
 cd turfbook/server
@@ -72,6 +75,7 @@ MONGODB_URI="mongodb+srv://...../turfbook?retryWrites=true&w=majority" npm run s
 | JWT_SECRET | the generated secret |
 | CLIENT_URL | `WEB` (put `http://localhost:3000` for now, fix in step 6) |
 | SERVER_URL | `API`, e.g. `https://turfbook-server.onrender.com` |
+| HOLD_MINUTES | `10` (optional) |
 | GOOGLE_CLIENT_ID | from step 7 (may stay empty) |
 | SSLCZ_STORE_ID | `testbox` or your sandbox store id |
 | SSLCZ_STORE_PASSWORD | `qwerty` or your sandbox password |
@@ -123,7 +127,9 @@ In Render set `CLIENT_URL` to `WEB` (exact, no trailing slash) and save; Render 
 - [ ] Log in as player, owner and admin (see README); each lands on its own dashboard
 - [ ] Reload a dashboard page: you stay logged in
 - [ ] Open a dashboard link while logged out: login, then back to that page
-- [ ] Book a slot, pay with the test card, see it as `paid`
+- [ ] Press Next on a slot: checkout shows a countdown; another player sees "On hold"
+- [ ] Cancel: the slot is free again
+- [ ] Hold again, pay with the test card, see it as `paid`
 - [ ] Owner approves and completes it; player rates it
 - [ ] Admin blocks a player: that player is locked out
 - [ ] Google sign-in works (if configured)
