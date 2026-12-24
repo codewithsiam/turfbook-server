@@ -3,6 +3,7 @@ import { config } from '../config/env.js';
 import { Booking } from '../models/Booking.js';
 import { Payment } from '../models/Payment.js';
 import { createSession } from '../services/sslcommerz.js';
+import { confirmPayment } from '../services/confirmPayment.js';
 import { releaseExpiredHolds } from '../services/holds.js';
 import { ApiError } from '../utils/ApiError.js';
 
@@ -57,3 +58,45 @@ export async function initPayment(req, res) {
   }
   res.json({ gatewayUrl: session.GatewayPageURL });
 }
+
+// The gateway sends the user's browser here with a form POST. We answer with a
+// redirect (303 turns it into a GET) back to a page of the Next.js app.
+function backToClient(res, result, payment) {
+  const query = payment ? `?booking=${payment.booking}` : '';
+  res.redirect(303, `${config.clientUrl}/payment/${result}${query}`);
+}
+
+export async function paymentSuccess(req, res) {
+  const { tran_id: tranId, val_id: valId } = req.data.body;
+  let payment = null;
+  try {
+    payment = await confirmPayment(tranId, valId);
+  } catch (err) {
+    // The user must still land on a page; the IPN can confirm the payment later.
+    console.error('Payment validation error:', err.message);
+  }
+  if (payment?.status === 'paid') return backToClient(res, 'success', payment);
+  backToClient(res, 'fail', payment ?? (await Payment.findOne({ tranId })));
+}
+
+// Server-to-server notification: works even if the user closed the browser.
+export async function paymentIpn(req, res) {
+  const { tran_id: tranId, val_id: valId } = req.data.body;
+  const payment = await confirmPayment(tranId, valId);
+  if (!payment) return res.status(400).json({ message: 'Payment not validated' });
+  res.json({ message: 'OK' });
+}
+
+// fail and cancel only mark an unfinished payment. The booking stays pending, so the
+// player can try again until the 15 minute hold ends.
+const closePayment = (status, page) => async (req, res) => {
+  const { tran_id: tranId } = req.data.body;
+  await Payment.updateOne(
+    { tranId, status: { $in: ['initiated', 'failed', 'cancelled'] } },
+    { status },
+  );
+  backToClient(res, page, await Payment.findOne({ tranId }));
+};
+
+export const paymentFail = closePayment('failed', 'fail');
+export const paymentCancel = closePayment('cancelled', 'cancel');
