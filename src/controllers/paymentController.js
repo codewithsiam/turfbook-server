@@ -4,19 +4,19 @@ import { Booking } from '../models/Booking.js';
 import { Payment } from '../models/Payment.js';
 import { createSession } from '../services/sslcommerz.js';
 import { confirmPayment } from '../services/confirmPayment.js';
-import { releaseExpiredHolds } from '../services/holds.js';
+import { expireHolds } from '../services/holds.js';
 import { paginate } from '../utils/paginate.js';
 import { ApiError } from '../utils/ApiError.js';
 
 export async function initPayment(req, res) {
   const { bookingId } = req.data.body;
-  await releaseExpiredHolds({ _id: bookingId });
+  await expireHolds({ _id: bookingId });
 
   const booking = await Booking.findById(bookingId).populate('turf', 'name area');
   if (!booking) throw new ApiError(404, 'Booking not found');
   if (!booking.player.equals(req.user._id)) throw new ApiError(403, 'This is not your booking');
-  if (booking.status !== 'pending') {
-    throw new ApiError(409, 'This booking can no longer be paid for');
+  if (booking.status !== 'held' || booking.holdExpiresAt <= new Date()) {
+    throw new ApiError(409, 'Your hold has expired, pick the slot again');
   }
 
   // Our own random id: it is how we find this payment when SSLCommerz calls back.
@@ -77,6 +77,8 @@ export async function paymentSuccess(req, res) {
     console.error('Payment validation error:', err.message);
   }
   if (payment?.status === 'paid') return backToClient(res, 'success', payment);
+  // We got the money but could not give the slot.
+  if (payment?.status === 'refund_due') return backToClient(res, 'refund', payment);
   backToClient(res, 'fail', payment ?? (await Payment.findOne({ tranId })));
 }
 
@@ -88,8 +90,8 @@ export async function paymentIpn(req, res) {
   res.json({ message: 'OK' });
 }
 
-// fail and cancel only mark an unfinished payment. The booking stays pending, so the
-// player can try again until the 15 minute hold ends.
+// fail and cancel only mark an unfinished payment. The hold stays, so the player can
+// try again until it expires.
 const closePayment = (status, page) => async (req, res) => {
   const { tran_id: tranId } = req.data.body;
   await Payment.updateOne(
