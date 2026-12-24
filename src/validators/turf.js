@@ -13,3 +13,8 @@ export const listTurfsQuery = pageQuery.extend({
   maxPrice: price.optional(),
   sort: z.enum(['newest', 'price_asc', 'price_desc', 'rating']).default('newest'),
 });
+
+// A real calendar date: "2026-02-30" is refused.
+export const dateString = z.iso.date('Use a date like 2026-01-31');
+
+export const slotsQuery = z.object({ date: dateString });
