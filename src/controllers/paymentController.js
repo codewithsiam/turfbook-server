@@ -5,6 +5,7 @@ import { Payment } from '../models/Payment.js';
 import { createSession } from '../services/sslcommerz.js';
 import { confirmPayment } from '../services/confirmPayment.js';
 import { releaseExpiredHolds } from '../services/holds.js';
+import { paginate } from '../utils/paginate.js';
 import { ApiError } from '../utils/ApiError.js';
 
 export async function initPayment(req, res) {
@@ -100,3 +101,20 @@ const closePayment = (status, page) => async (req, res) => {
 
 export const paymentFail = closePayment('failed', 'fail');
 export const paymentCancel = closePayment('cancelled', 'cancel');
+
+export const PAYMENT_POPULATE = [
+  { path: 'booking', select: 'date slot status' },
+  { path: 'turf', select: 'name area' },
+  { path: 'player', select: 'name email' },
+];
+
+export async function listPayments(res, scope, { status, ...page }) {
+  const filter = { ...scope, ...(status && { status }) };
+  res.json(await paginate(Payment, filter, page, { populate: PAYMENT_POPULATE }));
+}
+
+export const myPayments = (req, res) =>
+  listPayments(res, { player: req.user._id }, req.data.query);
+
+export const ownerPayments = (req, res) =>
+  listPayments(res, { owner: req.user._id }, req.data.query);
