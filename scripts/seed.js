@@ -3,10 +3,9 @@
 import bcrypt from 'bcryptjs';
 import mongoose from 'mongoose';
 import { config } from '../src/config/env.js';
-import { connectDB } from '../src/config/db.js';
 import { User } from '../src/models/User.js';
 import { Turf } from '../src/models/Turf.js';
-import { Booking, HOLD_MINUTES } from '../src/models/Booking.js';
+import { Booking } from '../src/models/Booking.js';
 import { Payment } from '../src/models/Payment.js';
 import { updateTurfRating } from '../src/services/rating.js';
 import { addDays, today } from '../src/utils/time.js';
@@ -60,11 +59,16 @@ const BOOKINGS = [
   [6, 1, 3, 19, 'approved'],
   [7, 0, 5, 17, 'cancelled'],
   [2, 2, 6, 18, 'paid'],
-  [3, 0, 4, 16, 'pending'],
+  [3, 0, 4, 16, 'held'],
 ];
 
-await connectDB(config.mongoUri);
-await Promise.all([User, Turf, Booking, Payment].map((Model) => Model.deleteMany({})));
+// Not connectDB: an old database may hold indexes that clash with the new ones.
+// Empty it first, then let syncIndexes drop and rebuild them.
+mongoose.set('autoIndex', false);
+await mongoose.connect(config.mongoUri);
+const models = [User, Turf, Booking, Payment];
+await Promise.all(models.map((Model) => Model.deleteMany({})));
+await Promise.all(models.map((Model) => Model.syncIndexes()));
 
 const passwordHash = await bcrypt.hash(PASSWORD, 10);
 const users = await User.insertMany(
@@ -107,11 +111,11 @@ for (const [index, [t, p, offset, slot, status, rating]] of BOOKINGS.entries()) 
     rating,
     createdAt: created,
     updatedAt: created,
-    ...(status === 'pending' && { expiresAt: new Date(Date.now() + HOLD_MINUTES * 60 * 1000) }),
+    ...(status === 'held' && { holdExpiresAt: new Date(Date.now() + config.holdMinutes * 60 * 1000) }),
   };
 
-  // Everything that got past "pending" was paid. Cancelled ones are waiting for a refund.
-  if (status !== 'pending') {
+  // Everything that got past "held" was paid. Cancelled ones are waiting for a refund.
+  if (status !== 'held') {
     booking.payment = new mongoose.Types.ObjectId();
     payments.push({
       _id: booking.payment,

@@ -3,7 +3,7 @@ import { Payment } from '../models/Payment.js';
 import { Turf } from '../models/Turf.js';
 import { User } from '../models/User.js';
 import { monthlyChart } from '../services/monthlyChart.js';
-import { releaseExpiredHolds } from '../services/holds.js';
+import { expireHolds } from '../services/holds.js';
 import { today } from '../utils/time.js';
 
 // Money only counts when the payment status is "paid" (refunds are excluded).
@@ -15,15 +15,18 @@ async function paidTotal(match) {
   return row?.total ?? 0;
 }
 
+// Owner and admin counts leave out holds that never turned into a paid booking.
+const PAID_FOR = { payment: { $exists: true } };
+
 // Aggregations do not convert types, so we pass req.user._id (a real ObjectId).
 export async function playerStats(req, res) {
   const player = req.user._id;
-  await releaseExpiredHolds({ player });
+  await expireHolds({ player });
   const [totalBookings, upcoming, completed, totalSpent, chart] = await Promise.all([
     Booking.countDocuments({ player }),
     Booking.countDocuments({
       player,
-      status: { $in: ['pending', 'paid', 'approved'] },
+      status: { $in: ['held', 'paid', 'approved'] },
       date: { $gte: today() },
     }),
     Booking.countDocuments({ player, status: 'completed' }),
@@ -35,10 +38,10 @@ export async function playerStats(req, res) {
 
 export async function ownerStats(req, res) {
   const owner = req.user._id;
-  await releaseExpiredHolds({ owner });
+  await expireHolds({ owner });
   const [totalTurfs, totalBookings, awaitingApproval, totalEarnings, chart] = await Promise.all([
     Turf.countDocuments({ owner }),
-    Booking.countDocuments({ owner }),
+    Booking.countDocuments({ owner, ...PAID_FOR }),
     Booking.countDocuments({ owner, status: 'paid' }),
     paidTotal({ owner }),
     monthlyChart(Payment, { owner, status: 'paid' }, 'paidAt', '$amount'),
@@ -47,13 +50,13 @@ export async function ownerStats(req, res) {
 }
 
 export async function adminStats(req, res) {
-  await releaseExpiredHolds();
+  await expireHolds();
   const [totalUsers, totalTurfs, totalBookings, totalRevenue, chart] = await Promise.all([
     User.countDocuments(),
     Turf.countDocuments(),
-    Booking.countDocuments(),
+    Booking.countDocuments(PAID_FOR),
     paidTotal({}),
-    monthlyChart(Booking, {}, 'createdAt'),
+    monthlyChart(Booking, PAID_FOR, 'createdAt'),
   ]);
   res.json({ totalUsers, totalTurfs, totalBookings, totalRevenue, chart });
 }
