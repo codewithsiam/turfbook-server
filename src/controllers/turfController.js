@@ -1,6 +1,5 @@
 import { Turf } from '../models/Turf.js';
 import { Booking, ACTIVE_STATUSES } from '../models/Booking.js';
-import { releaseExpiredHolds } from '../services/holds.js';
 import { ApiError } from '../utils/ApiError.js';
 import { addDays, isPastSlot, today, MAX_DAYS_AHEAD } from '../utils/time.js';
 import { paginate } from '../utils/paginate.js';
@@ -58,10 +57,16 @@ export async function getTurf(req, res) {
 export async function getSlots(req, res) {
   const { date } = req.data.query;
   const turf = await findVisibleTurf(req.data.params.id, req.user);
-  await releaseExpiredHolds({ turf: turf._id, date });
-
-  const taken = await Booking.find({ turf: turf._id, date, status: { $in: ACTIVE_STATUSES } });
-  const bookedSlots = new Set(taken.map((booking) => booking.slot));
+  // Read only: a lapsed hold simply does not match, swept or not.
+  const taken = await Booking.find({
+    turf: turf._id,
+    date,
+    $or: [
+      { status: { $in: ACTIVE_STATUSES.filter((s) => s !== 'held') } },
+      { status: 'held', holdExpiresAt: { $gt: new Date() } },
+    ],
+  });
+  const bySlot = new Map(taken.map((b) => [b.slot, b.status === 'held' ? 'held' : 'booked']));
   const tooFar = date > addDays(today(), MAX_DAYS_AHEAD);
 
   const slots = [];
@@ -69,7 +74,8 @@ export async function getSlots(req, res) {
     let status = 'available';
     if (isPastSlot(date, slot)) status = 'past';
     // Dates beyond the booking window are not bookable either.
-    else if (bookedSlots.has(slot) || tooFar) status = 'booked';
+    else if (tooFar) status = 'booked';
+    else status = bySlot.get(slot) ?? status;
     slots.push({ slot, status });
   }
   res.json({ date, slots });

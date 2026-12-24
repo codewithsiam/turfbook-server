@@ -13,6 +13,8 @@ export const config = {
   jwtSecret: env.JWT_SECRET,
   clientUrl: (env.CLIENT_URL || 'http://localhost:3000').replace(/\/$/, ''),
   serverUrl: (env.SERVER_URL || 'http://localhost:5000').replace(/\/$/, ''),
+  // How long a player keeps a slot while paying.
+  holdMinutes: Number(env.HOLD_MINUTES) || 10,
   googleClientId: env.GOOGLE_CLIENT_ID || '',
   sslcz: {
     storeId: env.SSLCZ_STORE_ID || '',

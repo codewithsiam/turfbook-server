@@ -9,9 +9,10 @@ export function errorHandler(err, req, res, next) {
 
   // MongoDB duplicate key: a unique index rejected the write.
   if (err.code === 11000) {
-    const message = err.keyPattern?.slot
-      ? 'This slot is already booked'
-      : 'This email is already registered';
+    let message = 'This email is already registered';
+    // Two unique indexes on bookings: the slot, and one hold per player.
+    if (err.keyPattern?.slot) message = 'Someone is holding this slot';
+    else if (err.keyPattern?.player) message = 'You already have a slot on hold, try again';
     return res.status(409).json({ message });
   }
   // A value that cannot be converted to the schema type, e.g. a bad ObjectId.

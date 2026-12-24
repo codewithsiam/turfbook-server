@@ -14,7 +14,7 @@ bookingRoutes.post('/', verifyPlayer, validate({ body: createBookingBody }), boo
 bookingRoutes.get('/mine', verifyPlayer, validate({ query: bookingListQuery }), bookings.myBookings);
 bookingRoutes.get('/owner', verifyOwner, validate({ query: bookingListQuery }), bookings.ownerBookings);
 bookingRoutes.get('/:id', validate({ params: idParams }), bookings.getBooking);
-bookingRoutes.patch('/:id/cancel', verifyPlayer, validate({ params: idParams }), bookings.cancelBooking);
+bookingRoutes.delete('/:id/hold', verifyPlayer, validate({ params: idParams }), bookings.releaseHold);
 bookingRoutes.patch(
   '/:id/status',
   verifyOwner,
